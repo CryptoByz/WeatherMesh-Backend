@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WeatherMesh — Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #060b14; --surface: #0d1825; --surface2: #111f30;
+    --accent: #00d4ff; --accent2: #00ff9d; --warn: #ffb800; --danger: #ff4560;
+    --text: #e2eaf5; --muted: #4a6080; --border: #1a2d44;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: 'Syne', sans-serif; min-height: 100vh; overflow-x: hidden; }
+  body::before {
+    content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image: linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+  .container { max-width: 1400px; margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+  header { padding: 32px 0 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-icon { width: 40px; height: 40px; background: linear-gradient(135deg, var(--accent), var(--accent2)); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+  .logo-text { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+  .logo-sub { font-size: 11px; color: var(--muted); font-family: 'Space Mono', monospace; letter-spacing: 2px; text-transform: uppercase; }
+  .header-right { display: flex; align-items: center; gap: 16px; }
+  .status-dot { display: flex; align-items: center; gap: 8px; font-family: 'Space Mono', monospace; font-size: 12px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent2); box-shadow: 0 0 8px var(--accent2); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; padding: 32px 0 24px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; position: relative; overflow: hidden; transition: transform 0.2s, border-color 0.2s; }
+  .stat-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .stat-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; }
+  .stat-card.total::before { background: var(--accent); }
+  .stat-card.verified::before { background: var(--accent2); }
+  .stat-card.pending::before { background: var(--warn); }
+  .stat-card.flagged::before { background: var(--danger); }
+  .stat-card.confidence::before { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .stat-label { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 8px; }
+  .stat-value { font-size: 36px; font-weight: 800; line-height: 1; margin-bottom: 4px; }
+  .stat-card.total .stat-value { color: var(--accent); }
+  .stat-card.verified .stat-value { color: var(--accent2); }
+  .stat-card.pending .stat-value { color: var(--warn); }
+  .stat-card.flagged .stat-value { color: var(--danger); }
+  .stat-sub { font-size: 12px; color: var(--muted); }
+  .main-grid { display: grid; grid-template-columns: 1fr 380px; gap: 20px; padding-bottom: 40px; }
+  @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+  .map-card, .obs-card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; overflow: hidden; }
+  .obs-card { display: flex; flex-direction: column; }
+  .card-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .card-title { font-size: 13px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); font-family: 'Space Mono', monospace; }
+  #map { height: 420px; }
+  .leaflet-container { background: #060b14 !important; }
+  .obs-list { flex: 1; overflow-y: auto; max-height: 420px; }
+  .obs-list::-webkit-scrollbar { width: 4px; }
+  .obs-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .obs-item { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; transition: background 0.15s; animation: fadeIn 0.3s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: translateX(0); } }
+  .obs-item:hover { background: var(--surface2); }
+  .obs-item:last-child { border-bottom: none; }
+  .obs-icon { font-size: 22px; flex-shrink: 0; }
+  .obs-info { flex: 1; min-width: 0; }
+  .obs-condition { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .obs-meta { font-size: 11px; color: var(--muted); font-family: 'Space Mono', monospace; margin-top: 2px; }
+  .obs-badge { font-size: 10px; font-family: 'Space Mono', monospace; padding: 3px 8px; border-radius: 20px; flex-shrink: 0; }
+  .badge-verified { background: rgba(0,255,157,0.1); color: var(--accent2); border: 1px solid rgba(0,255,157,0.3); }
+  .badge-pending { background: rgba(255,184,0,0.1); color: var(--warn); border: 1px solid rgba(255,184,0,0.3); }
+  .badge-flagged { background: rgba(255,69,96,0.1); color: var(--danger); border: 1px solid rgba(255,69,96,0.3); }
+  .conf-bar { width: 40px; height: 3px; background: var(--border); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+  .conf-fill { height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .tier-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 20px; border-top: 1px solid var(--border); }
+  .tier-item { text-align: center; padding: 12px 8px; background: var(--surface2); border-radius: 12px; border: 1px solid var(--border); }
+  .tier-name { font-family: 'Space Mono', monospace; font-size: 9px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 6px; }
+  .tier-count { font-size: 24px; font-weight: 800; }
+  .tier-1 .tier-count { color: var(--accent2); }
+  .tier-2 .tier-count { color: var(--accent); }
+  .tier-3 .tier-count { color: var(--muted); }
+  .tier-desc { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .btn { background: none; border: 1px solid var(--border); color: var(--muted); font-family: 'Space Mono', monospace; font-size: 11px; padding: 6px 12px; border-radius: 8px; cursor: pointer; transition: all 0.2s; letter-spacing: 1px; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .empty { padding: 40px 20px; text-align: center; color: var(--muted); font-size: 13px; }
+  .loading { display: flex; align-items: center; justify-content: center; padding: 40px; color: var(--muted); font-family: 'Space Mono', monospace; font-size: 12px; gap: 8px; }
+  .spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="logo">
+      <div class="logo-icon">⛅</div>
+      <div>
+        <div class="logo-text">WeatherMesh</div>
+        <div class="logo-sub" id="hdr-sub"></div>
+      </div>
+    </div>
+    <div class="header-right">
+      <button class="btn" id="lang-btn" onclick="toggleLang()"></button>
+      <div class="status-dot">
+        <div class="dot"></div>
+        <span id="last-update"></span>
+      </div>
+    </div>
+  </header>
+
+  <div class="stats-grid">
+    <div class="stat-card total">
+      <div class="stat-label" id="lbl-total"></div>
+      <div class="stat-value" id="stat-total">—</div>
+      <div class="stat-sub" id="sub-total"></div>
+    </div>
+    <div class="stat-card verified">
+      <div class="stat-label" id="lbl-verified"></div>
+      <div class="stat-value" id="stat-verified">—</div>
+      <div class="stat-sub" id="sub-verified"></div>
+    </div>
+    <div class="stat-card pending">
+      <div class="stat-label" id="lbl-pending"></div>
+      <div class="stat-value" id="stat-pending">—</div>
+      <div class="stat-sub" id="sub-pending"></div>
+    </div>
+    <div class="stat-card flagged">
+      <div class="stat-label" id="lbl-flagged"></div>
+      <div class="stat-value" id="stat-flagged">—</div>
+      <div class="stat-sub" id="sub-flagged"></div>
+    </div>
+    <div class="stat-card confidence">
+      <div class="stat-label" id="lbl-conf"></div>
+      <div class="stat-value" id="stat-conf">—</div>
+      <div class="stat-sub" id="sub-conf"></div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <div class="map-card">
+      <div class="card-header">
+        <span class="card-title" id="ttl-map"></span>
+        <button class="btn" id="btn-refresh" onclick="loadAll()"></button>
+      </div>
+      <div id="map"></div>
+    </div>
+    <div class="obs-card">
+      <div class="card-header">
+        <span class="card-title" id="ttl-obs"></span>
+        <span id="obs-count" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;"></span>
+      </div>
+      <div class="obs-list" id="obs-list">
+        <div class="loading"><div class="spinner"></div><span id="lbl-loading"></span></div>
+      </div>
+      <div class="tier-grid">
+        <div class="tier-item tier-1">
+          <div class="tier-name">Tier 1</div>
+          <div class="tier-count" id="tier-1">0</div>
+          <div class="tier-desc" id="tier-1-lbl"></div>
+        </div>
+        <div class="tier-item tier-2">
+          <div class="tier-name">Tier 2</div>
+          <div class="tier-count" id="tier-2">0</div>
+          <div class="tier-desc" id="tier-2-lbl"></div>
+        </div>
+        <div class="tier-item tier-3">
+          <div class="tier-name">Tier 3</div>
+          <div class="tier-count" id="tier-3">0</div>
+          <div class="tier-desc" id="tier-3-lbl"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+let lang = 'tr';
+
+const I18N = {
+  tr: {
+    sub: 'VERİ PANELİ', loading: 'Yükleniyor...', lastUpdate: 'Son güncelleme',
+    connErr: 'Bağlantı hatası', langBtn: '🇬🇧 EN',
+    lblTotal: 'Toplam Gözlem', subTotal: 'tüm zamanlar',
+    lblVerified: 'Doğrulandı', subVerified: 'doğrulandı',
+    lblPending: 'Beklemede', subPending: 'beklemede',
+    lblFlagged: 'Flaglendi', subFlagged: 'anomali',
+    lblConf: 'Ort. Güven Skoru', subConf: 'confidence score',
+    ttlMap: '📍 Gözlem Haritası', btnRefresh: '↻ Yenile',
+    ttlObs: '📋 Son Gözlemler', noObs: 'Henüz gözlem yok',
+    records: 'kayıt', justNow: 'Az önce', minAgo: 'dk önce', hourAgo: 'saat önce',
+    badgeVerified: '✓ doğrulandı', badgePending: '⏳ beklemede', badgeFlagged: '⚑ flaglendi',
+    tier1: 'Sensör', tier2: 'Güvenilir', tier3: 'Yeni',
+    verifiedPopup: 'Doğrulandı', pendingPopup: 'Beklemede',
+  },
+  en: {
+    sub: 'DATA DASHBOARD', loading: 'Loading...', lastUpdate: 'Last updated',
+    connErr: 'Connection error', langBtn: '🇹🇷 TR',
+    lblTotal: 'Total Observations', subTotal: 'all time',
+    lblVerified: 'Verified', subVerified: 'verified',
+    lblPending: 'Pending', subPending: 'pending',
+    lblFlagged: 'Flagged', subFlagged: 'anomaly',
+    lblConf: 'Avg Confidence Score', subConf: 'confidence score',
+    ttlMap: '📍 Observation Map', btnRefresh: '↻ Refresh',
+    ttlObs: '📋 Recent Observations', noObs: 'No observations yet',
+    records: 'records', justNow: 'Just now', minAgo: 'min ago', hourAgo: 'h ago',
+    badgeVerified: '✓ verified', badgePending: '⏳ pending', badgeFlagged: '⚑ flagged',
+    tier1: 'Sensor', tier2: 'Trusted', tier3: 'New',
+    verifiedPopup: 'Verified', pendingPopup: 'Pending',
+  },
+};
+
+function t(k) { return I18N[lang][k] || k; }
+
+function applyTexts() {
+  document.getElementById('hdr-sub').textContent = t('sub');
+  document.getElementById('lang-btn').textContent = t('langBtn');
+  document.getElementById('last-update').textContent = t('loading');
+  document.getElementById('lbl-loading').textContent = t('loading');
+  document.getElementById('lbl-total').textContent = t('lblTotal');
+  document.getElementById('sub-total').textContent = t('subTotal');
+  document.getElementById('lbl-verified').textContent = t('lblVerified');
+  document.getElementById('sub-verified').textContent = t('subVerified');
+  document.getElementById('lbl-pending').textContent = t('lblPending');
+  document.getElementById('sub-pending').textContent = t('subPending');
+  document.getElementById('lbl-flagged').textContent = t('lblFlagged');
+  document.getElementById('sub-flagged').textContent = t('subFlagged');
+  document.getElementById('lbl-conf').textContent = t('lblConf');
+  document.getElementById('sub-conf').textContent = t('subConf');
+  document.getElementById('ttl-map').textContent = t('ttlMap');
+  document.getElementById('btn-refresh').textContent = t('btnRefresh');
+  document.getElementById('ttl-obs').textContent = t('ttlObs');
+  document.getElementById('tier-1-lbl').textContent = t('tier1');
+  document.getElementById('tier-2-lbl').textContent = t('tier2');
+  document.getElementById('tier-3-lbl').textContent = t('tier3');
+  document.documentElement.lang = lang;
+}
+
+function toggleLang() {
+  lang = lang === 'tr' ? 'en' : 'tr';
+  applyTexts();
+  loadAll();
+}
+
+const ICONS = {
+  clear:'☀️', partly_cloudy:'🌤️', mostly_cloudy:'🌥️', overcast:'☁️',
+  light_rain:'🌦️', rain:'🌧️', heavy_rain:'🌊', drizzle:'🌂',
+  thunderstorm:'⛈️', snow:'❄️', sleet:'🌨️', hail:'🌩️',
+  fog:'🌫️', mist:'🌁', haze:'🏜️', windy:'💨', hot:'🥵', cold:'🥶',
+};
+
+const LABELS = {
+  tr: {
+    clear:'Açık', partly_cloudy:'Parçalı Bulutlu', mostly_cloudy:'Çoğunlukla Bulutlu',
+    overcast:'Kapalı', light_rain:'Hafif Yağmur', rain:'Yağmurlu',
+    heavy_rain:'Şiddetli Yağmur', drizzle:'Çisenti', thunderstorm:'Gök Gürültülü Fırtına',
+    snow:'Karlı', sleet:'Karla Karışık Yağmur', hail:'Dolu',
+    fog:'Sisli', mist:'Puslu', haze:'Dumanlı / Toz', windy:'Rüzgarlı',
+    hot:'Çok Sıcak', cold:'Çok Soğuk',
+  },
+  en: {
+    clear:'Clear', partly_cloudy:'Partly Cloudy', mostly_cloudy:'Mostly Cloudy',
+    overcast:'Overcast', light_rain:'Light Rain', rain:'Rainy',
+    heavy_rain:'Heavy Rain', drizzle:'Drizzle', thunderstorm:'Thunderstorm',
+    snow:'Snowy', sleet:'Sleet', hail:'Hail',
+    fog:'Foggy', mist:'Misty', haze:'Hazy / Dusty', windy:'Windy',
+    hot:'Very Hot', cold:'Very Cold',
+  },
+};
+
+function label(key) { return LABELS[lang][key] || key; }
+function icon(key) { return ICONS[key] || '🌡️'; }
+
+function timeAgo(ts) {
+  const mins = Math.floor((Date.now() - ts) / 60000);
+  if (mins < 1) return t('justNow');
+  if (mins < 60) return `${mins} ${t('minAgo')}`;
+  return `${Math.floor(mins / 60)} ${t('hourAgo')}`;
+}
+
+function badge(verified) {
+  if (verified) return `<span class="obs-badge badge-verified">${t('badgeVerified')}</span>`;
+  return `<span class="obs-badge badge-pending">${t('badgePending')}</span>`;
+}
+
+function markerColor(verified) { return verified ? '#00ff9d' : '#ffb800'; }
+
+const map = L.map('map').setView([39.0, 35.0], 6);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap © CARTO', maxZoom: 19,
+}).addTo(map);
+
+let markers = [];
+
+async function loadStats() {
+  const res = await fetch(`${API}/stats`);
+  const d = await res.json();
+  document.getElementById('stat-total').textContent = d.total;
+  document.getElementById('stat-verified').textContent = d.verified;
+  document.getElementById('stat-pending').textContent = d.pending;
+  document.getElementById('stat-flagged').textContent = d.flagged;
+  document.getElementById('stat-conf').textContent = (d.avg_confidence || 0).toFixed(2);
+  document.getElementById('tier-1').textContent = d.tier_distribution?.tier_1 || 0;
+  document.getElementById('tier-2').textContent = d.tier_distribution?.tier_2 || 0;
+  document.getElementById('tier-3').textContent = d.tier_distribution?.tier_3 || 0;
+  document.getElementById('last-update').textContent =
+    t('lastUpdate') + ': ' + new Date().toLocaleTimeString(lang === 'tr' ? 'tr-TR' : 'en-US');
+}
+
+async function loadObservations() {
+  const res = await fetch(`${API}/observations?lat=39.0&lon=35.0&radius=2000`);
+  const d = await res.json();
+
+  markers.forEach(m => map.removeLayer(m));
+  markers = [];
+
+  const list = document.getElementById('obs-list');
+
+  if (!d.observations?.length) {
+    list.innerHTML = `<div class="empty">${t('noObs')}</div>`;
+    document.getElementById('obs-count').textContent = `0 ${t('records')}`;
+    return;
+  }
+
+  document.getElementById('obs-count').textContent = `${d.observations.length} ${t('records')}`;
+
+  d.observations.forEach(obs => {
+    if (!obs.lat || !obs.lon) return;
+    const color = markerColor(obs.verified);
+    const mk = L.divIcon({
+      html: `<div style="width:32px;height:32px;border-radius:50%;background:${color}22;border:2px solid ${color};display:flex;align-items:center;justify-content:center;font-size:14px;">${icon(obs.userCondition)}</div>`,
+      className: '', iconSize: [32,32], iconAnchor: [16,16],
+    });
+    const m = L.marker([obs.lat, obs.lon], { icon: mk }).addTo(map).bindPopup(`
+      <div style="font-family:'Syne',sans-serif;min-width:160px;">
+        <div style="font-size:20px;margin-bottom:4px;">${icon(obs.userCondition)}</div>
+        <div style="font-weight:700;">${label(obs.userCondition)}</div>
+        ${obs.pressure ? `<div style="color:#888;font-size:11px;margin-top:4px;">${obs.pressure} hPa</div>` : ''}
+        <div style="color:#888;font-size:11px;">${timeAgo(obs.timestamp)}</div>
+        <div style="margin-top:6px;font-size:11px;color:${obs.verified ? '#00ff9d' : '#ffb800'}">
+          ${obs.verified ? t('verifiedPopup') : t('pendingPopup')}
+          ${obs.confidence ? ` · ${obs.confidence.toFixed(2)}` : ''}
+        </div>
+      </div>
+    `);
+    markers.push(m);
+  });
+
+  list.innerHTML = d.observations.slice(0, 30).map(obs => `
+    <div class="obs-item">
+      <div class="obs-icon">${icon(obs.userCondition)}</div>
+      <div class="obs-info">
+        <div class="obs-condition">${label(obs.userCondition)}</div>
+        <div class="obs-meta">${obs.lat?.toFixed(3)}°N ${obs.lon?.toFixed(3)}°E · ${timeAgo(obs.timestamp)}</div>
+        ${obs.confidence != null ? `<div class="conf-bar"><div class="conf-fill" style="width:${Math.min(obs.confidence*100,100)}%"></div></div>` : ''}
+      </div>
+      ${badge(obs.verified)}
+    </div>
+  `).join('');
+}
+
+async function loadAll() {
+  try {
+    await Promise.all([loadStats(), loadObservations()]);
+  } catch(e) {
+    document.getElementById('last-update').textContent = t('connErr');
+  }
+}
+
+applyTexts();
+loadAll();
+setInterval(loadAll, 30000);
+</script>
+</body>
+</html>
